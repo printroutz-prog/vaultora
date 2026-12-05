@@ -1,7 +1,165 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Download the Vaultora beta pre-release, a local password manager for Windows."><title>Vaultora · Beta pre-release</title><link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css">
-<header><a class="brand" href="./"><img src="mark.svg" alt="">VAULTORA</a><a href="https://github.com/printroutz-prog/vaultora">GitHub</a></header>
-<main><section class="hero"><div class="copy"><span class="badge">Beta pre-release · 1.1.0-beta.1</span><h1>Your digital life.<br><em>Secured.</em></h1><p>Keep your logins in encrypted vaults on your Windows PC. Find them quickly, organize them your way, and unlock with an optional PIN.</p><div class="actions"><a class="download" href="https://github.com/printroutz-prog/vaultora/releases/download/v1.1.0-beta.1/Vaultora-1.1.0-beta.1-win-x64.zip">Download for Windows</a><a href="https://github.com/printroutz-prog/vaultora/releases/tag/v1.1.0-beta.1">Release notes</a></div><small>Windows 10/11 · 64-bit · Portable ZIP</small></div><figure><img src="vaultora-preview.png" alt="Vaultora login screen with a snowy mountain landscape and violet passphrase panel" width="1190" height="800"><figcaption>Vaultora desktop app</figcaption></figure></section>
-<section class="details"><div><h2>Make it yours</h2><p>Create vaults for work, personal logins, or gaming. Search across accounts, generate passwords, and keep encrypted backups.</p></div><div><h2>Get started</h2><p>Extract the ZIP and open <strong>Vaultora.exe</strong>. Set a master passphrase, then add a PIN for this PC if you want quicker unlocks.</p></div><div><h2>What beta means</h2><p>This is an unsigned pre-release and has yet to receive an independent security audit. Release notes include download verification details.</p></div></section></main>
-<footer>Vaultora for Windows <a href="https://github.com/printroutz-prog/vaultora/issues">Report an issue</a></footer></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Download Vaultora, a local password manager for Windows, and send feedback on the beta."
+    />
+    <meta name="theme-color" content="#0d101b" />
+    <title>Vaultora — Windows beta</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="report.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap bar">
+        <a class="brand" href="./"
+          ><img src="mark.svg" alt="" width="32" height="32" />VAULTORA</a
+        >
+        <nav aria-label="Main navigation">
+          <a href="#download">Download</a>
+          <a href="#feedback">Feedback</a>
+          <a href="https://github.com/printroutz-prog/vaultora">GitHub</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main">
+      <section class="hero" id="download">
+        <div class="wrap hero-grid">
+          <div>
+            <span class="badge">Beta pre-release</span>
+            <h1>Your digital life.<br /><em>Secured.</em></h1>
+            <p class="lead">
+              An encrypted password vault for Windows. Organize your logins,
+              find them fast, and unlock with a PIN on this PC.
+            </p>
+            <div class="actions">
+              <a
+                class="button"
+                href="https://github.com/printroutz-prog/vaultora/releases/download/v1.1.0-beta.1/Vaultora-1.1.0-beta.1-win-x64.zip"
+                >Download for Windows</a
+              >
+              <a
+                href="https://github.com/printroutz-prog/vaultora/releases/tag/v1.1.0-beta.1"
+                >Release notes &amp; checksum</a
+              >
+            </div>
+            <p class="platform">
+              1.1.0-beta.1 · Windows 10/11 (64-bit) · Portable ZIP
+            </p>
+          </div>
+          <figure>
+            <div class="preview">
+              <img
+                src="vaultora-preview.png"
+                alt="Vaultora login screen with a snowy mountain landscape and violet passphrase panel"
+                width="1190"
+                height="800"
+              />
+            </div>
+            <figcaption>Vaultora for Windows</figcaption>
+          </figure>
+        </div>
+      </section>
+      <section class="wrap setup" aria-label="Getting started">
+        <article>
+          <h2>Keep logins organized</h2>
+          <p>
+            Create vaults for work, personal accounts, or gaming. Search your
+            collection, generate passwords, and save encrypted backups.
+          </p>
+        </article>
+        <article>
+          <h2>Get started</h2>
+          <p>
+            Extract the ZIP and open <strong>Vaultora.exe</strong>. Choose a
+            master passphrase and optionally set up a PIN for quicker access.
+          </p>
+        </article>
+        <article>
+          <h2>About this beta</h2>
+          <p>
+            This pre-release is unsigned and has yet to receive an independent
+            security audit. The release notes include a SHA-256 checksum.
+          </p>
+        </article>
+      </section>
+      <section id="feedback" class="feedback">
+        <div class="wrap feedback-grid">
+          <div>
+            <h2>Help improve Vaultora</h2>
+            <p>
+              Report a bug or suggest a feature. Fill in the form here, then
+              review and submit your public issue on GitHub.
+            </p>
+            <a href="https://github.com/printroutz-prog/vaultora/issues"
+              >Browse existing reports</a
+            >
+          </div>
+          <div class="report-card">
+            <form id="report-form" hidden>
+              <label for="report-kind">Feedback type</label>
+              <select id="report-kind">
+                <option value="bug">Bug report</option>
+                <option value="idea">Feature request</option>
+              </select>
+              <label for="report-title">Summary</label>
+              <input
+                id="report-title"
+                required
+                maxlength="100"
+                placeholder="A short title for your report"
+              />
+              <label for="report-details">Details</label>
+              <p id="details-hint" class="hint">
+                Describe what happened, what you expected, and how to reproduce
+                it.
+              </p>
+              <textarea
+                id="report-details"
+                required
+                maxlength="500"
+                rows="5"
+                aria-describedby="details-hint report-privacy"
+              ></textarea>
+              <label for="report-version"
+                >Vaultora version
+                <span class="optional">(optional)</span></label
+              >
+              <input
+                id="report-version"
+                maxlength="32"
+                placeholder="e.g. 1.1.0-beta.1"
+              />
+              <p class="hint" id="report-privacy">
+                Reports are public. Keep passwords, PINs, and vault data out of
+                your report.
+              </p>
+              <div class="actions">
+                <button class="button" type="submit">Review on GitHub</button
+                ><span class="hint">GitHub sign-in required</span>
+              </div>
+            </form>
+            <noscript
+              ><a href="https://github.com/printroutz-prog/vaultora/issues/new"
+                >Write a report on GitHub</a
+              ></noscript
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap bar">
+        <span>Vaultora · Windows beta</span
+        ><a href="https://github.com/printroutz-prog/vaultora/releases"
+          >All releases</a
+        >
+      </div>
+    </footer>
+  </body>
+</html>
