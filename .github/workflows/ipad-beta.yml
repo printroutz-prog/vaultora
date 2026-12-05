@@ -1,0 +1,23 @@
+name: Verify Vaultora iPad beta
+on:
+  push:
+    branches: [ipad-beta]
+    paths: ["ipad/**", ".github/workflows/ipad-beta.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check encrypted vault behavior
+        run: |
+          xcrun swiftc ipad/Vaultora.swiftpm/Sources/VaultCrypto.swift ipad/Tests/VaultSmoke.swift -o "$RUNNER_TEMP/vault-smoke"
+          "$RUNNER_TEMP/vault-smoke"
+      - name: Build the Swift Playground app for iPad simulator
+        working-directory: ipad/Vaultora.swiftpm
+        run: |
+          xcodebuild -list
+          xcodebuild -scheme Vaultora -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/vaultora-ios" CODE_SIGNING_ALLOWED=NO build
