@@ -15,6 +15,7 @@ const esc = (x) =>
 const paths = {
   pause: "M8 5v14 M16 5v14",
   play: "M7 4l12 8-12 8z",
+  note: "M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h8",
   lock: "M6 10h12v10H6z M9 10V7a3 3 0 0 1 6 0v3 M12 14v3",
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   vault: "M3 7h6l2-3h5l2 3h3v13H3z M9 13h6",
@@ -82,6 +83,19 @@ const opts = (list, value) =>
         "</option>",
     )
     .join("");
+const entryKinds = ["Login", "Gaming account", "Secure note", "Recovery codes"];
+const gameOptions = {
+  platform: ["PC", "PlayStation", "Xbox", "Switch", "Mobile", "Other"],
+  status: ["Available", "Claimed", "Archived"],
+  health: ["Needs review", "Healthy", "Attention needed"],
+  pwStatus: ["Unchecked", "Valid", "Needs update"],
+};
+const betaBadge = '<span class="app-beta">Beta pre-release</span>';
+const loginKind = (kind) => entryKinds.indexOf(kind) < 2;
+const entryIcon = (kind) =>
+  kind === "Gaming account" ? "game" : kind === "Secure note" ? "note" : "key";
+let filters = {};
+let importDraft;
 let data,
   scope = "all",
   query = "",
@@ -104,22 +118,30 @@ function notice(message) {
   toast.hidden = false;
   toastTimer = setTimeout(() => (toast.hidden = true), 3200);
 }
-function closeModal() {
+function closeModal(preserveImport = false) {
+  if (importDraft && !preserveImport) {
+    api.importCancel(importDraft.token).catch(() => {});
+    importDraft = null;
+  }
   if (modal.open) modal.close();
   modal.replaceChildren();
 }
+let revealSequence = 0;
+const detailField = (button) =>
+  /^\d+$/.test(button.dataset.field)
+    ? Number(button.dataset.field)
+    : button.dataset.field;
 function clearSecret() {
+  revealSequence++;
   clearTimeout(revealTimer);
-  const s = $("#revealed");
-  if (s) {
-    s.textContent = "••••••••••••";
-    s.dataset.visible = "";
-  }
-  const b = $('[data-act="reveal"]');
-  if (b) {
-    b.innerHTML = icon("eye");
-    b.title = b.ariaLabel = "Show password";
-  }
+  document.querySelectorAll(".secret-value").forEach((field) => {
+    field.textContent = "••••••••••••";
+    field.dataset.visible = "";
+  });
+  document.querySelectorAll('[data-act="reveal"]').forEach((button) => {
+    button.innerHTML = icon("eye");
+    button.title = button.ariaLabel = "Show " + button.dataset.label;
+  });
 }
 let snowPaused = false;
 function pinField(id, label, required = true) {
@@ -197,7 +219,7 @@ function auth(mode) {
       <div class="snowfall" aria-hidden="true"><i></i><i></i></div>
       <div class="winter-hero"><h1>Your digital life.<br><em>Secured.</em></h1></div>
       <div class="access-card">
-        <div class="access-symbol" aria-hidden="true">${icon(restore ? "backup" : "lock")}</div>
+        ${betaBadge}<div class="access-symbol" aria-hidden="true">${icon(restore ? "backup" : "lock")}</div>
         <h2>${title}</h2><p class="sub">${description}</p>
         <form id="authform">
           ${
@@ -263,6 +285,7 @@ api.onLock((state) => {
   data = detail = selected = null;
   scope = "all";
   query = "";
+  filters = {};
   toast.hidden = true;
   auth(exists ? "unlock" : "create");
 });
@@ -281,13 +304,129 @@ function filtered() {
               : scope === "reused"
                 ? i.reused
                 : i.vaultId === scope)) &&
-        [i.title, i.username, i.website, vaultBy(i.vaultId)?.name].some((v) =>
-          v?.toLowerCase().includes(q),
-        ),
+        matchesFilters(i) &&
+        [
+          i.title,
+          i.username,
+          i.website,
+          vaultBy(i.vaultId)?.name,
+          ...i.tags,
+        ].some((v) => v?.toLowerCase().includes(q)),
     )
     .sort((a, b) =>
-      sort === "az" ? a.title.localeCompare(b.title) : b.updated - a.updated,
+      sort === "az"
+        ? a.title.localeCompare(b.title)
+        : sort === "za"
+          ? b.title.localeCompare(a.title)
+          : sort === "old"
+            ? a.updated - b.updated
+            : b.updated - a.updated,
     );
+}
+const filterLabels = {
+  vaultId: "Vault",
+  kind: "Entry type",
+  tag: "Tag",
+  favorite: "Favorites",
+  risk: "Password check",
+  period: "Last updated",
+  platform: "Platform",
+  status: "Claim status",
+  health: "Account health",
+  pwStatus: "Password status",
+};
+const filterOptions = {
+  ...gameOptions,
+  kind: entryKinds,
+  favorite: ["Favorites only", "Unstarred only"],
+  risk: ["Short password", "Reused password"],
+  period: ["Past 7 days", "Past 30 days", "Older than 30 days"],
+};
+function matchesFilters(item) {
+  const age = Date.now() - item.updated;
+  const day = 86400000;
+  return Object.entries(filters).every(([key, value]) => {
+    if (key === "tag")
+      return item.tags.some((tag) => tag.toLowerCase() === value);
+    if (key === "favorite")
+      return item.favorite === (value === "Favorites only");
+    if (key === "risk")
+      return value === "Short password" ? item.short : item.reused;
+    if (key === "period")
+      return value === "Past 7 days"
+        ? age <= 7 * day
+        : value === "Past 30 days"
+          ? age <= 30 * day
+          : age > 30 * day;
+    return item[key] === value;
+  });
+}
+function filterForm() {
+  const groups = {
+    ...filterOptions,
+    vaultId: data.vaults.map((v) => [v.id, v.name]),
+  };
+  const tags = new Map(
+    data.items
+      .flatMap((item) => item.tags)
+      .map((tag) => [tag.toLowerCase(), tag]),
+  );
+  groups.tag = [...tags].sort((a, b) => a[1].localeCompare(b[1]));
+  const fields = Object.entries(filterLabels).map(([key, label]) => {
+    const options = groups[key].map((value) =>
+      Array.isArray(value) ? value : [value, value],
+    );
+    return (
+      "<label>" +
+      label +
+      '<select name="' +
+      key +
+      '"><option value="">Any</option>' +
+      options
+        .map(
+          ([value, text]) =>
+            '<option value="' +
+            esc(value) +
+            '" ' +
+            (filters[key] === value ? "selected" : "") +
+            ">" +
+            esc(text) +
+            "</option>",
+        )
+        .join("") +
+      "</select></label>"
+    );
+  });
+  show(
+    "Filter entries",
+    '<div class="twocol">' + fields.join("") + "</div>",
+    "Apply filters",
+    "filter",
+  );
+}
+function filterChips() {
+  const applied = Object.entries(filters);
+  if (!applied.length) return "";
+  return (
+    '<div class="filter-chips" aria-label="Active filters">' +
+    applied
+      .map(
+        ([key, value]) =>
+          '<button class="filter-chip" type="button" data-remove-filter="' +
+          key +
+          '">' +
+          esc(
+            filterLabels[key] +
+              ": " +
+              (key === "vaultId" ? vaultBy(value)?.name || value : value),
+          ) +
+          icon("close") +
+          "</button>",
+      )
+      .join("") +
+    btn("clearFilters", "Clear all", null, "link") +
+    "</div>"
+  );
 }
 function home() {
   if (!data) return;
@@ -404,13 +543,16 @@ function home() {
     icon("layers") +
     " My collection <i>/</i> <strong>" +
     esc(title) +
-    "</strong></span>" +
+    "</strong>" +
+    betaBadge +
+    "</span>" +
     btn("lock", "Lock", "lock", "smallbtn") +
     '</header><div class="workspace-body"><div class="titleline"><div><h1>' +
     esc(title) +
     '</h1></div><div class="actions">' +
     (current ? ib("editVault", "sliders", "Vault settings") : "") +
-    btn("newItem", "Add account", "plus", "primary") +
+    btn("importCSV", "Import CSV", "backup", "smallbtn") +
+    btn("newItem", "Add entry", "plus", "primary") +
     "</div></div>" +
     (scope === "all" ? metrics : "") +
     '<section class="vault-strip" ' +
@@ -444,9 +586,37 @@ function home() {
     esc(query) +
     '" type="search">' +
     ib("clearSearch", "close", "Clear search") +
-    '<kbd>Ctrl K</kbd></div><select id="sort" aria-label="Sort accounts"><option value="recent">Recently updated</option><option value="az" ' +
-    (sort === "az" ? "selected" : "") +
-    '>Name (A–Z)</option></select></div><div id="results"></div></div></section></div>';
+    "<kbd>Ctrl K</kbd></div>" +
+    btn(
+      "filters",
+      "Filters" +
+        (Object.keys(filters).length
+          ? " (" + Object.keys(filters).length + ")"
+          : ""),
+      "sliders",
+      "smallbtn",
+    ) +
+    '<select id="sort" aria-label="Sort accounts">' +
+    [
+      ["recent", "Recently updated"],
+      ["old", "Oldest updated"],
+      ["az", "Name (A–Z)"],
+      ["za", "Name (Z–A)"],
+    ]
+      .map(
+        ([value, label]) =>
+          '<option value="' +
+          value +
+          '" ' +
+          (sort === value ? "selected" : "") +
+          ">" +
+          label +
+          "</option>",
+      )
+      .join("") +
+    "</select></div>" +
+    filterChips() +
+    '<div id="results"></div></div></section></div>';
   enterDashboard = false;
   results();
 }
@@ -460,12 +630,13 @@ function results() {
   if (!rows.some((i) => i.id === selected)) selected = rows[0]?.id || null;
   if (!rows.length) {
     const review = ["short", "reused"].includes(scope);
-    const empty = !review && scope !== "favorites" && !query;
+    const restricted = Boolean(query) || Object.keys(filters).length > 0;
+    const empty = !review && scope !== "favorites" && !restricted;
     area.innerHTML =
       '<div class="empty"><div class="empty-mark">' +
       icon(empty ? "key" : query ? "search" : "star") +
       "</div><h2>" +
-      (query
+      (restricted
         ? "No matches"
         : review
           ? "No " + (scope === "short" ? "short" : "reused") + " passwords"
@@ -473,8 +644,8 @@ function results() {
             ? "No favorites yet"
             : "Your first account belongs here") +
       "</h2><p>" +
-      (query
-        ? "Try another account name, username, or website."
+      (restricted
+        ? "Try another search or remove a filter."
         : review
           ? "Your saved accounts pass this check."
           : scope === "favorites"
@@ -501,11 +672,11 @@ function results() {
           '"><span class="tile ' +
           vaultBy(i.vaultId).color +
           '">' +
-          icon(i.gaming ? "game" : "key") +
+          icon(entryIcon(i.kind)) +
           '</span><span class="row-text"><strong>' +
           esc(i.title) +
           "</strong><small>" +
-          esc(i.username || vaultBy(i.vaultId).name) +
+          esc(i.username || i.kind) +
           "</small></span>" +
           (i.favorite ? icon("star") : "") +
           "</button>",
@@ -543,15 +714,32 @@ function detailPanel() {
     '</div><div class="actions">' +
     actions +
     "</div></div>";
+  const masked = (label, field, id = "") =>
+    cred(
+      esc(label),
+      '<strong class="secret secret-value" id="' +
+        id +
+        '" data-value="' +
+        field +
+        '">••••••••••••</strong>',
+      fieldButton("reveal", "eye", "Show ", label, field) +
+        fieldButton(
+          field === "password" ? "copyPassword" : "copyField",
+          "copy",
+          "Copy ",
+          label,
+          field,
+        ),
+    );
   $("#detail").innerHTML =
     '<div class="detail-heading"><span class="tile large ' +
     v.color +
     '">' +
-    icon(g ? "game" : "key") +
+    icon(entryIcon(i.kind)) +
     '</span><div class="detail-name"><div class="item-kind">' +
     esc(v.name) +
     " <span>/</span> " +
-    (g ? "Gaming account" : "Login") +
+    esc(i.kind) +
     "</div><h2>" +
     esc(i.title) +
     '</h2></div><div class="actions">' +
@@ -561,6 +749,7 @@ function detailPanel() {
       i.favorite ? "Remove favorite" : "Add to favorites",
     ) +
     ib("editItem", "edit", "Edit account") +
+    ib("duplicate", "copy", "Duplicate entry") +
     "</div></div>" +
     (g
       ? '<div class="game-badge">' +
@@ -575,26 +764,52 @@ function detailPanel() {
         stat("Rare skins", g.rare || "None listed") +
         "</div>"
       : "") +
-    '<div class="section-cap">CREDENTIALS</div>' +
-    cred(
-      "Username or email",
-      "<strong>" + esc(i.username || "—") + "</strong>",
-      i.username ? ib("copyUsername", "copy", "Copy username") : "",
-    ) +
-    cred(
-      "Password",
-      '<strong id="revealed" class="secret">••••••••••••</strong>',
-      ib("reveal", "eye", "Show password") +
-        ib("copyPassword", "copy", "Copy password"),
-    ) +
-    (i.website
-      ? cred("Website", "<strong>" + esc(i.website) + "</strong>", "")
+    (loginKind(i.kind)
+      ? '<div class="section-cap">CREDENTIALS</div>' +
+        cred(
+          "Username or email",
+          "<strong>" + esc(i.username || "—") + "</strong>",
+          i.username ? ib("copyUsername", "copy", "Copy username") : "",
+        ) +
+        masked("password", "password", "revealed") +
+        (i.website
+          ? cred("Website", "<strong>" + esc(i.website) + "</strong>", "")
+          : "") +
+        (i.notes
+          ? '<div class="notes"><small>Notes</small><p>' +
+            esc(i.notes) +
+            "</p></div>"
+          : "") +
+        ""
+      : masked(
+          i.kind === "Secure note" ? "secure note" : "recovery codes",
+          "secret",
+        )) +
+    ((i.tags || []).length
+      ? '<div class="entry-tags">' +
+        i.tags
+          .map(
+            (tag) =>
+              '<button type="button" class="filter-chip" data-tag="' +
+              esc(tag.toLowerCase()) +
+              '">' +
+              esc(tag) +
+              "</button>",
+          )
+          .join("") +
+        "</div>"
       : "") +
-    (i.notes
-      ? '<div class="notes"><small>Notes</small><p>' +
-        esc(i.notes) +
-        "</p></div>"
-      : "") +
+    (i.custom || [])
+      .map((field, index) =>
+        field.hidden
+          ? masked(field.name, index)
+          : cred(
+              esc(field.name),
+              "<strong>" + esc(field.value) + "</strong>",
+              fieldButton("copyField", "copy", "Copy ", field.name, index),
+            ),
+      )
+      .join("") +
     '<div class="detail-tools">' +
     (g && g.status !== "Archived"
       ? btn(
@@ -604,7 +819,9 @@ function detailPanel() {
           "smallbtn",
         )
       : "") +
-    btn("changePass", "Update password", "key", "smallbtn") +
+    (loginKind(i.kind)
+      ? btn("changePass", "Update password", "key", "smallbtn")
+      : "") +
     btn("history", "History", "clock", "smallbtn") +
     ib("deleteItem", "trash", "Delete account") +
     '</div><div class="updated">' +
@@ -614,8 +831,14 @@ function detailPanel() {
     "</div>";
   $('[data-act="favorite"]').classList.toggle("favorited", i.favorite);
 }
+function fieldButton(action, symbol, verb, label, field) {
+  return ib(action, symbol, verb + label).replace(
+    "<button ",
+    '<button data-field="' + field + '" data-label="' + esc(label) + '" ',
+  );
+}
 function show(title, body, submit, action, extra = "") {
-  closeModal();
+  closeModal(action === "previewCSV" || action === "confirmCSV");
   modal.innerHTML =
     '<div class="dialog-head"><h2>' +
     esc(title) +
@@ -670,25 +893,60 @@ const secretField =
   '</div></label><div class="generator">' +
   btn("generate", "Generate", "shuffle", "smallbtn") +
   '<label>Length <input name="length" aria-label="Generated password length" type="number" min="12" max="96" value="24"></label><label><input name="symbols" type="checkbox" checked> Symbols</label></div><small id="generatorStatus" role="status" hidden></small>';
-async function itemForm(edit) {
-  const i = edit ? detail : null,
-    id = i?.id,
-    generation = epoch;
-  const secret = edit ? await api.reveal(id) : "";
-  if (!data || generation !== epoch || (edit && detail?.id !== id)) return;
-  const g = i?.game;
-  const vaultOpts = data.vaults
+const vaultOptions = (current) =>
+  data.vaults
     .map(
       (v) =>
         '<option value="' +
         v.id +
         '" ' +
-        (v.id === (i?.vaultId || scope) ? "selected" : "") +
+        (v.id === current ? "selected" : "") +
         ">" +
         esc(v.name) +
         "</option>",
     )
     .join("");
+function addCustomField(field = { name: "", value: "", hidden: false }) {
+  const list = $("#customFields");
+  if (list.children.length >= 12)
+    throw new Error("Use up to 12 custom fields.");
+  const row = document.createElement("div");
+  row.className = "custom-field";
+  row.innerHTML =
+    '<div class="twocol"><label>Name<input name="fieldName" required maxlength="64" autocomplete="off"></label>' +
+    '<label>Field type<select name="fieldType"><option>Text</option><option>Hidden</option></select></label></div>' +
+    '<label>Value<input name="fieldValue" maxlength="2048" autocomplete="off"></label>' +
+    btn("removeField", "Remove field", "trash", "link destructive");
+  $('[name="fieldName"]', row).value = field.name;
+  $('[name="fieldType"]', row).value = field.hidden ? "Hidden" : "Text";
+  const value = $('[name="fieldValue"]', row);
+  value.type = field.hidden ? "password" : "text";
+  value.value = field.value;
+  list.append(row);
+  return row;
+}
+function entryFormType() {
+  const kind = $('[name="kind"]').value;
+  for (const [id, enabled] of [
+    ["#loginFields", loginKind(kind)],
+    ["#gameFields", kind === "Gaming account"],
+    ["#otherFields", !loginKind(kind)],
+  ]) {
+    const section = $(id);
+    section.hidden = !enabled;
+    section.disabled = !enabled;
+  }
+  $("#protectedLabel").textContent =
+    kind === "Recovery codes" ? "Recovery codes (one per line)" : "Secure note";
+}
+async function itemForm(edit, duplicate = false) {
+  const source = edit || duplicate ? detail : null;
+  const generation = epoch;
+  const i = source ? await api.draft(source.id) : null;
+  if (!data || generation !== epoch || (source && detail !== source)) return;
+  const id = edit ? i.id : "";
+  const g = i?.game;
+  const vaultOpts = vaultOptions(i?.vaultId || scope);
   const num = (name, label, val) =>
     "<label>" +
     label +
@@ -698,25 +956,21 @@ async function itemForm(edit) {
     (val || 0) +
     '" required></label>';
   show(
-    edit ? "Edit account" : "Add account",
+    edit ? "Edit account" : duplicate ? "Duplicate entry" : "Add entry",
     '<div class="twocol">' +
-      select(
-        "kind",
-        "Account type",
-        ["Login", "Gaming account"],
-        g ? "Gaming account" : "Login",
-      ) +
+      select("kind", "Account type", entryKinds, source?.kind || "Login") +
       '<label>Vault<select name="vaultId">' +
       vaultOpts +
       "</select></label></div>" +
       input(
         "title",
-        "Account name",
-        i?.title,
+        "Entry title",
+        duplicate ? i.title.slice(0, 153) + " (copy)" : i?.title,
         160,
         true,
         "e.g. Google or Fortnite",
       ) +
+      '<fieldset class="entry-fields" id="loginFields">' +
       input("username", "Username or email", i?.username, 1024) +
       secretField +
       input(
@@ -727,9 +981,10 @@ async function itemForm(edit) {
         false,
         "example.com",
       ) +
-      '<div id="gameFields" ' +
-      (g ? "" : "hidden") +
-      '><div class="section-cap">GAME DETAILS</div><div class="twocol">' +
+      '<label>Notes (optional)<textarea name="notes" maxlength="8192" rows="2">' +
+      esc(i?.notes) +
+      "</textarea></label></fieldset>" +
+      '<fieldset class="entry-fields" id="gameFields"><legend>Game details</legend><div class="twocol">' +
       select(
         "platform",
         "Platform",
@@ -758,15 +1013,121 @@ async function itemForm(edit) {
       ) +
       "</div>" +
       input("rare", "Rare skins", g?.rare, 2048, false, "List any rare skins") +
-      '</div><label>Notes (optional)<textarea name="notes" maxlength="8192" rows="2">' +
-      esc(i?.notes) +
-      "</textarea></label>",
+      '</fieldset><fieldset class="entry-fields" id="otherFields"><label><span id="protectedLabel"></span><textarea name="secret" maxlength="8192" rows="5" required></textarea></label></fieldset>' +
+      input(
+        "tags",
+        "Tags (comma-separated)",
+        (i?.tags || []).join(", "),
+        420,
+        false,
+        "e.g. work, shared",
+      ) +
+      '<fieldset class="entry-fields"><legend>Custom fields</legend><div id="customFields"></div>' +
+      btn("addField", "Add custom field", "plus", "smallbtn") +
+      "</fieldset>",
     edit ? "Save changes" : "Save account",
     "saveItem",
   );
   $("#modalForm").dataset.id = id || "";
-  $("[name=password]").value = secret;
+  $("[name=password]").value = i?.password || "";
+  $("[name=secret]").value = i?.secret || "";
+  for (const field of i?.custom || []) addCustomField(field);
+  entryFormType();
   $("[name=title]").focus();
+}
+const csvFields = {
+  title: "Title",
+  username: "Username or email",
+  password: "Password",
+  website: "Website",
+  notes: "Notes",
+};
+function importMappingForm() {
+  const { labels, mapping, vaultId, count } = importDraft;
+  const fields = Object.entries(csvFields)
+    .map(
+      ([key, label]) =>
+        "<label>" +
+        label +
+        '<select name="' +
+        key +
+        '"><option value="-1">Skip</option>' +
+        labels
+          .map(
+            (column, index) =>
+              '<option value="' +
+              index +
+              '" ' +
+              (mapping[key] === index ? "selected" : "") +
+              ">" +
+              esc(column) +
+              "</option>",
+          )
+          .join("") +
+        "</select></label>",
+    )
+    .join("");
+  show(
+    "Map CSV columns",
+    '<p class="sub">' +
+      count +
+      " rows found. Match the columns to Vaultora’s login fields. A password and either a title or website are required.</p>" +
+      '<label>Destination vault<select name="vaultId">' +
+      vaultOptions(vaultId) +
+      '</select></label><div class="twocol">' +
+      fields +
+      "</div>",
+    "Preview import",
+    "previewCSV",
+  );
+}
+async function pickImport() {
+  const generation = epoch;
+  const picked = await api.importPick();
+  if (!picked || generation !== epoch || !data) return;
+  importDraft = { ...picked, vaultId: vaultBy(scope)?.id || data.vaults[0].id };
+  importMappingForm();
+}
+function importReview(summary) {
+  const rows = summary.preview
+    .map(
+      ({ row, status }) =>
+        "<li><span>CSV row " + row + "</span><b>" + status + "</b></li>",
+    )
+    .join("");
+  show(
+    "Review import",
+    '<p class="sub">' +
+      summary.valid +
+      " ready · " +
+      summary.duplicates +
+      (summary.duplicates === 1 ? " duplicate" : " duplicates") +
+      " · " +
+      summary.invalid +
+      " invalid</p>" +
+      '<ul class="import-rows" aria-label="Row preview">' +
+      rows +
+      "</ul>" +
+      (importDraft.count > summary.preview.length
+        ? '<p class="sub">Showing the first ' +
+          summary.preview.length +
+          " rows. Totals include the entire file.</p>"
+        : "") +
+      (summary.duplicates
+        ? '<label class="pin-choice"><input type="checkbox" name="includeDuplicates"> Include duplicates as separate entries</label>'
+        : ""),
+    "Import selected logins",
+    "confirmCSV",
+    btn("importBack", "Back", null, "link destructive"),
+  );
+  $("#modalForm .primary").disabled = summary.valid === 0;
+  const allow = $('[name="includeDuplicates"]');
+  allow?.addEventListener(
+    "change",
+    () =>
+      ($("#modalForm .primary").disabled =
+        summary.valid === 0 && !allow.checked),
+  );
 }
 function vaultForm(edit) {
   const v = edit ? vaultBy(scope) : null;
@@ -859,6 +1220,25 @@ async function action(a, b) {
   if (a === "close") return closeModal();
   if (!data) return;
   if (a === "lock") return api.lock();
+  if (a === "filters") return filterForm();
+  if (a === "clearFilters") {
+    filters = {};
+    return home();
+  }
+  if (a === "importCSV") {
+    b.disabled = true;
+    try {
+      await pickImport();
+    } finally {
+      b.disabled = false;
+    }
+    return;
+  }
+  if (a === "importBack") return importMappingForm();
+  if (a === "addField")
+    return $('[name="fieldName"]', addCustomField()).focus();
+  if (a === "removeField") return b.closest(".custom-field").remove();
+  if (a === "duplicate") return itemForm(false, true);
   if (a === "newVault" || a === "editVault")
     return vaultForm(a === "editVault");
   if (a === "newItem" || a === "editItem") return itemForm(a === "editItem");
@@ -893,8 +1273,8 @@ async function action(a, b) {
     );
   if (!detail) return;
   const id = detail.id;
-  if (a === "copyPassword" || a === "copyUsername") {
-    await api.copy(id, a === "copyPassword" ? "password" : "username");
+  if (["copyField", "copyUsername", "copyPassword"].includes(a)) {
+    await api.copy(id, a === "copyUsername" ? "username" : detailField(b));
     if (data && b.isConnected) {
       b.innerHTML = icon("check");
       b.classList.add("copied");
@@ -909,14 +1289,24 @@ async function action(a, b) {
     return;
   }
   if (a === "reveal") {
-    if ($("#revealed").dataset.visible) return clearSecret();
-    const value = await api.reveal(id);
-    if (detail?.id === id) {
-      const f = $("#revealed");
-      f.textContent = value;
-      f.dataset.visible = "yes";
+    const field = $('[data-value="' + b.dataset.field + '"]');
+    const conceal = field.dataset.visible;
+    clearSecret();
+    if (conceal) return;
+    const generation = epoch,
+      version = detailVersion,
+      sequence = ++revealSequence;
+    const value = await api.reveal(id, detailField(b));
+    if (
+      generation === epoch &&
+      version === detailVersion &&
+      sequence === revealSequence &&
+      b.isConnected
+    ) {
+      field.textContent = value;
+      field.dataset.visible = "yes";
       b.innerHTML = icon("hidden");
-      b.title = b.ariaLabel = "Hide password";
+      b.title = b.ariaLabel = "Hide " + b.dataset.label;
       revealTimer = setTimeout(clearSecret, 15000);
     }
     return;
@@ -970,6 +1360,16 @@ async function action(a, b) {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
+  if (b.dataset.tag) {
+    filters.tag = b.dataset.tag;
+    home();
+    return;
+  }
+  if (b.dataset.removeFilter) {
+    delete filters[b.dataset.removeFilter];
+    home();
+    return;
+  }
   if (b.dataset.scope) {
     scope = b.dataset.scope;
     query = "";
@@ -1005,8 +1405,10 @@ document.addEventListener("change", (e) => {
     sort = e.target.value;
     results();
   }
-  if (e.target.name === "kind")
-    $("#gameFields").hidden = e.target.value !== "Gaming account";
+  if (e.target.name === "kind") entryFormType();
+  if (e.target.name === "fieldType")
+    $('[name="fieldValue"]', e.target.closest(".custom-field")).type =
+      e.target.value === "Hidden" ? "password" : "text";
 });
 async function submit(form) {
   if (form.id === "authform") {
@@ -1096,6 +1498,50 @@ async function submit(form) {
     }
     return;
   }
+  if (kind === "filter") {
+    filters = Object.fromEntries([...f].filter(([, value]) => value));
+    closeModal();
+    home();
+    $('[data-act="filters"]').focus();
+    return;
+  }
+  if (kind === "previewCSV") {
+    const generation = epoch;
+    const draft = importDraft;
+    draft.mapping = Object.fromEntries(
+      Object.keys(csvFields).map((key) => [key, Number(f.get(key))]),
+    );
+    draft.vaultId = f.get("vaultId");
+    const summary = await api.importPreview(
+      draft.token,
+      draft.mapping,
+      draft.vaultId,
+    );
+    if (generation === epoch && form.isConnected) importReview(summary);
+    return;
+  }
+  if (kind === "confirmCSV") {
+    const generation = epoch,
+      draft = importDraft;
+    const outcome = await api.importConfirm(
+      draft.token,
+      f.has("includeDuplicates"),
+    );
+    if (generation === epoch && data) {
+      data = outcome.data;
+      scope = outcome.vaultId;
+      query = "";
+      filters = {};
+      selected = null;
+      closeModal();
+      home();
+      notice(
+        outcome.count +
+          (outcome.count === 1 ? " login imported" : " logins imported"),
+      );
+    }
+    return;
+  }
   if (kind === "saveVault") {
     const id = form.dataset.id,
       previous = new Set(data.vaults.map((v) => v.id));
@@ -1124,12 +1570,25 @@ async function submit(form) {
             rare: val.rare,
           }
         : null;
-    await change(kind, { ...val, id: form.dataset.id, game }, () => {
-      selected =
-        form.dataset.id || data.items.find((i) => !previous.has(i.id)).id;
-      scope = scope === "all" ? "all" : val.vaultId;
-      query = "";
-    });
+    const custom = [...form.querySelectorAll(".custom-field")].map((row) => ({
+      name: $('[name="fieldName"]', row).value,
+      value: $('[name="fieldValue"]', row).value,
+      hidden: $('[name="fieldType"]', row).value === "Hidden",
+    }));
+    const tags = val.tags
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    await change(
+      kind,
+      { ...val, id: form.dataset.id, game, custom, tags },
+      () => {
+        selected =
+          form.dataset.id || data.items.find((i) => !previous.has(i.id)).id;
+        scope = scope === "all" ? "all" : val.vaultId;
+        query = "";
+      },
+    );
     notice("Account saved");
   } else if (kind === "deleteVault") {
     await change(kind, { id: scope }, () => (scope = "all"));

@@ -14,7 +14,8 @@ const {
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { Vault, passwordFrom } = require("./vault.cjs");
+const { Vault, passwordFrom, kindOf } = require("./vault.cjs");
+const { readCSV, analyzeCSV } = require("./csv.cjs");
 const { DevicePin } = require("./device-pin.cjs");
 
 app.setName("Vaultora");
@@ -46,6 +47,7 @@ const types = {
   "mark.svg": "image/svg+xml",
 };
 let win,
+  pendingImport,
   idle,
   clipTimer,
   copiedHash,
@@ -61,6 +63,7 @@ function lock() {
   clearTimeout(idle);
   deadline = 0;
   vault.lock();
+  pendingImport = null;
   clearCopy();
   if (win && !win.isDestroyed())
     win.webContents.send("locked", {
@@ -143,19 +146,87 @@ handle("open", async (mode, pass) => {
 handle("lock", lock);
 handle("list", () => vault.list());
 handle("detail", (id) => {
-  const { password, ...info } = vault.item(id);
-  return info;
+  const { password, secret, custom, ...info } = vault.item(id);
+  return {
+    ...info,
+    kind: kindOf(info),
+    custom: (custom || []).map((field) =>
+      field.hidden ? { name: field.name, hidden: true } : field,
+    ),
+  };
 });
-handle("reveal", (id) => vault.item(id).password);
+function entryValue(id, field) {
+  const item = vault.item(id);
+  if (["password", "username", "secret"].includes(field))
+    return item[field] ?? "";
+  if (Number.isInteger(field) && item.custom?.[field])
+    return item.custom[field].value;
+  throw new Error("Choose an existing field.");
+}
+handle("reveal", (id, field = "password") => entryValue(id, field));
+handle("entry-draft", (id) => vault.item(id));
+handle("import-pick", async () => {
+  vault.requireOpen();
+  const epoch = vault.epoch;
+  const response = await dialog.showOpenDialog(win, {
+    title: "Import logins from CSV",
+    filters: [{ name: "CSV file", extensions: ["csv"] }],
+    properties: ["openFile"],
+  });
+  if (response.canceled || epoch !== vault.epoch) return null;
+  const table = readCSV(response.filePaths[0]);
+  const token = crypto.randomUUID();
+  pendingImport = { table, token };
+  return {
+    token,
+    labels: table.labels,
+    mapping: table.mapping,
+    count: table.rows.length,
+  };
+});
+function getImport(token) {
+  vault.requireOpen();
+  if (pendingImport?.token !== token)
+    throw new Error("Choose the CSV file again.");
+  return pendingImport;
+}
+handle("import-preview", (token, mapping, vaultId) => {
+  const current = getImport(token);
+  if (!vault.state.vaults.some((v) => v.id === vaultId))
+    throw new Error("Choose an existing vault.");
+  const { accepted, ...summary } = analyzeCSV(
+    current.table,
+    mapping,
+    vaultId,
+    vault.state.items,
+  );
+  current.preview = { state: vault.state, accepted, vaultId };
+  return summary;
+});
+handle("import-confirm", (token, includeDuplicates) => {
+  const current = getImport(token);
+  const preview = current.preview;
+  if (preview?.state !== vault.state)
+    throw new Error("The vault changed. Go back and review the import again.");
+  const entries = preview.accepted
+    .filter((row) => includeDuplicates === true || !row.duplicate)
+    .map((row) => row.entry);
+  if (!entries.length)
+    throw new Error("There are no selected logins to import.");
+  const data = vault.importLogins(entries, preview.vaultId);
+  pendingImport = null;
+  return { data, count: entries.length, vaultId: preview.vaultId };
+});
+handle("import-cancel", (token) => {
+  if (pendingImport?.token === token) pendingImport = null;
+});
 handle("change", (action, input) => vault.change(action, input));
 handle("generate", (options) => {
   vault.requireOpen();
   return passwordFrom(options);
 });
 handle("copy", (id, field) => {
-  if (!["password", "username"].includes(field))
-    throw new Error("Choose a credential to copy.");
-  const value = vault.item(id)[field];
+  const value = entryValue(id, field);
   clearCopy();
   clipboard.writeText(value);
   copiedHash = digest(value);

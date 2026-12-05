@@ -106,3 +106,22 @@ test("generator respects length and character preferences", () => {
     }
   assert.throws(() => passwordFrom({ length: 1000 }));
 });
+
+test("a failed CSV batch save keeps both disk and the open vault unchanged", async (t) => {
+  const vault = fixture(t);
+  const { vaults } = await vault.open(pass, "create");
+  const prior = fs.readFileSync(vault.file);
+  const rename = t.mock.method(fs, "renameSync", () => {
+    throw new Error("Simulated write failure");
+  });
+  const logins = ["First", "Second"].map((title) => ({
+    title,
+    password: "test-only-password",
+  }));
+  assert.throws(() => vault.importLogins(logins, vaults[0].id), /write failure/);
+  assert.deepEqual(vault.list().items, []);
+  assert.deepEqual(fs.readFileSync(vault.file), prior);
+  rename.mock.restore();
+  assert.equal(vault.importLogins(logins, vaults[0].id).items.length, 2);
+  vault.lock();
+});

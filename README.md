@@ -2,7 +2,7 @@
 
 Your digital life. Secured.
 
-**Beta pre-release 1.1.0-beta.1.** [Download the Windows x64 ZIP](https://github.com/printroutz-prog/vaultora/releases/tag/v1.1.0-beta.1), extract it, and open `Vaultora.exe`.
+**Beta pre-release 1.2.0-beta.1.** [Download the Windows x64 ZIP](https://github.com/printroutz-prog/vaultora/releases/tag/v1.2.0-beta.1), extract it, and open `Vaultora.exe`.
 
 Choose **Set up a PIN** below the master passphrase button to enable quick unlock for your current Windows account. The app requires your master passphrase to set, change, or remove a PIN. After five incorrect entries, use your passphrase to unlock and set up a new PIN. Encrypted backups open with your master passphrase.
 
@@ -21,6 +21,13 @@ Open **Vaultora.lnk** in this folder, or run **release\Vaultora-win32-x64\Vaulto
 | Ctrl + N | Add an account |
 | Ctrl + L | Lock the collection |
 | Escape | Close the current dialog |
+
+## More ways to manage entries
+
+- Choose **Add entry** for a login, gaming account, secure note, or recovery codes. Add tags and custom text or hidden fields in the editor.
+- Combine filters for vault, entry type, tags, favorites, update date, password checks, and gaming status. Click a tag on an entry to filter by it.
+- Use **Duplicate entry** to start from a copy, or **Import CSV** to map columns and preview a batch of logins. Vaultora skips duplicate and invalid rows by default. The preview displays row numbers and statuses.
+- Vaultora reads backups from the previous beta. Once a collection saves extended entry fields, it requires this beta or newer. Keep a pre-upgrade backup if you need to reopen it in an earlier build.
 
 ## Storage and backups
 

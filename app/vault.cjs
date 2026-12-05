@@ -5,6 +5,8 @@ const crypto = require("node:crypto");
 const { promisify } = require("node:util");
 const derive = promisify(crypto.scrypt);
 const MAGIC = Buffer.from("VAULTORA\x01");
+const EXTENDED = Buffer.from("VAULTORA\x02");
+const KINDS = ["Login", "Gaming account", "Secure note", "Recovery codes"];
 const LIMIT = 16 * 1024 * 1024;
 const COLORS = ["mint", "blue", "lilac", "amber", "rose", "aqua"];
 const textLimits = {
@@ -78,14 +80,14 @@ function persist(file, bytes, create = false) {
     fs.rmSync(tmp, { force: true });
   }
 }
-function encode(state, key, salt) {
+function encode(state, key, salt, magic = MAGIC) {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  cipher.setAAD(MAGIC);
+  cipher.setAAD(magic);
   const raw = Buffer.from(JSON.stringify(state));
   try {
     const data = Buffer.concat([cipher.update(raw), cipher.final()]);
-    return Buffer.concat([MAGIC, salt, iv, cipher.getAuthTag(), data]);
+    return Buffer.concat([magic, salt, iv, cipher.getAuthTag(), data]);
   } finally {
     raw.fill(0);
   }
@@ -101,7 +103,9 @@ function deriveKey(secret, salt) {
 function fileSalt(bytes) {
   if (
     bytes.length <= MAGIC.length + 44 ||
-    !bytes.subarray(0, MAGIC.length).equals(MAGIC)
+    ![MAGIC, EXTENDED].some((magic) =>
+      bytes.subarray(0, magic.length).equals(magic),
+    )
   )
     fail("This is not a supported Vaultora vault file.");
   return bytes.subarray(MAGIC.length, MAGIC.length + 16);
@@ -117,7 +121,7 @@ function decode(
     key,
     bytes.subarray(offset + 16, offset + 28),
   );
-  decipher.setAAD(MAGIC);
+  decipher.setAAD(bytes.subarray(0, offset));
   decipher.setAuthTag(bytes.subarray(offset + 28, offset + 44));
   const chunk = decipher.update(bytes.subarray(offset + 44));
   try {
@@ -128,6 +132,50 @@ function decode(
   } finally {
     chunk.fill(0);
   }
+}
+const kindOf = (item) => item.kind || (item.game ? "Gaming account" : "Login");
+const isLogin = (kind) => kind === "Login" || kind === "Gaming account";
+function entryFields(raw) {
+  const kind = kindOf(raw);
+  if (!KINDS.includes(kind)) fail("Choose a valid entry type.");
+  const login = isLogin(kind);
+  const fields = { kind };
+  for (const [field, max] of Object.entries(textLimits)) {
+    fields[field] = checkText(
+      raw[field] ?? "",
+      max,
+      field === "title" || (field === "password" && login),
+    );
+  }
+  fields.title = fields.title.trim();
+  fields.game = kind === "Gaming account" ? gameFields(raw.game) : null;
+  if (kind === "Gaming account" && !fields.game)
+    fail("Fill in the gaming account details.");
+  if (!login)
+    fields.password = fields.username = fields.website = fields.notes = "";
+  fields.secret = checkText(login ? "" : (raw.secret ?? ""), 8192, !login);
+  const tags = raw.tags ?? [];
+  if (!Array.isArray(tags) || tags.length > 12) fail("Use up to 12 tags.");
+  const uniqueTags = new Map();
+  for (const tag of tags) {
+    const name = checkText(tag, 32, true).trim();
+    if (!uniqueTags.has(name.toLowerCase()))
+      uniqueTags.set(name.toLowerCase(), name);
+  }
+  fields.tags = [...uniqueTags.values()];
+  const custom = raw.custom ?? [];
+  if (!Array.isArray(custom) || custom.length > 12)
+    fail("Use up to 12 custom fields.");
+  fields.custom = custom.map((field) => {
+    if (!field || typeof field.hidden !== "boolean")
+      fail("Choose a valid custom field type.");
+    return {
+      name: checkText(field.name, 64, true).trim(),
+      value: checkText(field.value, 2048),
+      hidden: field.hidden,
+    };
+  });
+  return fields;
 }
 function validate(state) {
   if (
@@ -170,8 +218,7 @@ function validate(state) {
         ))
     )
       fail("Invalid account history.");
-    for (const [field, max] of Object.entries(textLimits))
-      checkText(item[field], max, field === "title" || field === "password");
+    entryFields(item);
   }
 }
 function passwordFrom(options = {}) {
@@ -241,6 +288,9 @@ class Vault {
       }
       if (mode !== "unlock")
         persist(this.file, bytes || encode(state, key, salt), true);
+      this.format = bytes?.subarray(0, MAGIC.length).equals(EXTENDED)
+        ? EXTENDED
+        : MAGIC;
       this.state = state;
       this.key = key;
       this.salt = salt;
@@ -262,6 +312,9 @@ class Vault {
       );
     const state = decode(bytes, key);
     validate(state);
+    this.format = bytes.subarray(0, MAGIC.length).equals(EXTENDED)
+      ? EXTENDED
+      : MAGIC;
     this.key = Buffer.from(key);
     this.salt = salt;
     this.state = state;
@@ -271,7 +324,8 @@ class Vault {
     this.requireOpen();
     const counts = new Map();
     for (const item of this.state.items)
-      counts.set(item.password, (counts.get(item.password) || 0) + 1);
+      if (isLogin(kindOf(item)))
+        counts.set(item.password, (counts.get(item.password) || 0) + 1);
     return {
       vaults: this.state.vaults.map((v) => ({ ...v })),
       items: this.state.items.map(
@@ -285,6 +339,8 @@ class Vault {
           updated,
           game,
           password,
+          tags,
+          kind,
         }) => ({
           id,
           vaultId,
@@ -294,8 +350,14 @@ class Vault {
           website,
           updated,
           gaming: Boolean(game),
-          short: [...password].length < 12,
-          reused: counts.get(password) > 1,
+          kind: kindOf({ kind, game }),
+          tags: tags || [],
+          platform: game?.platform,
+          status: game?.status,
+          health: game?.health,
+          pwStatus: game?.pwStatus,
+          short: Boolean(password) && [...password].length < 12,
+          reused: Boolean(password) && counts.get(password) > 1,
         }),
       ),
     };
@@ -347,14 +409,7 @@ class Vault {
         updated: Date.now(),
         favorite: item?.favorite || false,
       };
-      for (const [field, max] of Object.entries(textLimits))
-        entry[field] = checkText(
-          input[field] ?? "",
-          max,
-          field === "title" || field === "password",
-        );
-      entry.title = entry.title.trim();
-      entry.game = gameFields(input.game);
+      Object.assign(entry, entryFields(input));
       entry.history = item?.history || [];
       record(
         entry,
@@ -377,7 +432,7 @@ class Vault {
         item,
         item.game.status === "Claimed" ? "Account claimed" : "Account released",
       );
-    } else if (action === "password" && item) {
+    } else if (action === "password" && item && isLogin(kindOf(item))) {
       item.password = checkText(input.password, 4096, true);
       if (item.game) item.game.pwStatus = "Unchecked";
       record(item, "Password updated");
@@ -385,9 +440,34 @@ class Vault {
     else if (action === "deleteItem" && item)
       state.items = state.items.filter((i) => i !== item);
     else fail("This action is unavailable.");
-    persist(this.file, encode(state, this.key, this.salt));
+    return this.saveState(state);
+  }
+  saveState(state) {
+    const extended = state.items.some(
+      (item) =>
+        !isLogin(kindOf(item)) || item.tags?.length || item.custom?.length,
+    );
+    const magic = extended || this.format === EXTENDED ? EXTENDED : MAGIC;
+    persist(this.file, encode(state, this.key, this.salt, magic));
+    this.format = magic;
     this.state = state;
     return this.list();
+  }
+  importLogins(rows, vaultId) {
+    this.requireOpen();
+    if (!this.state.vaults.some((v) => v.id === vaultId))
+      fail("Choose an existing vault.");
+    const imports = rows.map((row) => ({
+      ...entryFields({ ...row, kind: "Login" }),
+      id: crypto.randomUUID(),
+      vaultId,
+      favorite: false,
+    }));
+    for (const item of imports) record(item, "Account imported");
+    return this.saveState({
+      ...this.state,
+      items: [...this.state.items, ...imports],
+    });
   }
   backup(file) {
     this.requireOpen();
@@ -406,4 +486,6 @@ module.exports = {
   decode,
   fileSalt,
   persist,
+  textLimits,
+  kindOf,
 };

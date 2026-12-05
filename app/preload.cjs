@@ -12,7 +12,14 @@ contextBridge.exposeInMainWorld("vaultora", {
   lock: () => invoke("lock"),
   list: () => invoke("list"),
   detail: (id) => invoke("detail", id),
-  reveal: (id) => invoke("reveal", id),
+  draft: (id) => invoke("entry-draft", id),
+  reveal: (id, field) => invoke("reveal", id, field),
+  importPick: () => invoke("import-pick"),
+  importPreview: (token, mapping, vaultId) =>
+    invoke("import-preview", token, mapping, vaultId),
+  importConfirm: (token, includeDuplicates) =>
+    invoke("import-confirm", token, includeDuplicates),
+  importCancel: (token) => invoke("import-cancel", token),
   change: (action, input) => invoke("change", action, input),
   generate: (options) => invoke("generate", options),
   copy: (id, field) => invoke("copy", id, field),

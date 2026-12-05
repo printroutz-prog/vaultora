@@ -17,6 +17,91 @@
     "Segoe UI",
     sans-serif;
 }
+.app-beta {
+  display: inline-block;
+  border: 1px solid #756393;
+  border-radius: 100px;
+  background: #3a2d54;
+  color: #e9dbff;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.access-card > .app-beta {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+}
+.filter-chips,
+.entry-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 10px 0;
+}
+.filter-chip,
+.entry-tags span {
+  padding: 4px 9px;
+  border: 1px solid #58496e;
+  border-radius: 100px;
+  background: #28223c;
+  color: #e0d1f8;
+  font-size: 12px;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.filter-chip .icon {
+  width: 13px;
+  height: 13px;
+}
+.entry-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.entry-fields legend {
+  margin-bottom: 8px;
+  color: #c4b8df;
+  font-size: 12px;
+}
+.custom-field {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px;
+  background: #12182a;
+  border: 1px solid #343a52;
+  border-radius: 8px;
+}
+.custom-field .link {
+  justify-self: start;
+}
+.import-rows {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  max-height: 225px;
+  overflow: auto;
+  border: 1px solid #444861;
+  border-radius: 8px;
+}
+.import-rows li {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 12px;
+  gap: 8px;
+}
+.import-rows li + li {
+  border-top: 1px solid #343954;
+}
 body {
   margin: 0;
   background: var(--bg);
